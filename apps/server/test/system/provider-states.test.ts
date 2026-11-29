@@ -3,6 +3,7 @@ import { updateHost } from "@bb/db";
 import { describe, expect, it, vi } from "vitest";
 import { listSystemProviderInfos } from "../../src/services/system/execution-options.js";
 import { getProviderStates } from "../../src/services/system/provider-states.js";
+import { setMachineEnvironmentVariable } from "../../src/services/machines/environment-storage.js";
 import { setPluginAgentContributions } from "../../src/services/plugins/plugin-agent-contributions.js";
 import { registerHostRpcResponder } from "../helpers/host-rpc.js";
 import { minimalProviderRegistration } from "../helpers/provider-registry.js";
@@ -146,6 +147,70 @@ describe("getProviderStates", () => {
       }
     });
   });
+
+  it.each(["unauthenticated", "expired"] as const)(
+    "uses the configured Cursor API key when browser sign-in is %s",
+    async (status) => {
+      await withTestHarness(async (harness) => {
+        const { host, session } = seedHostSession(harness.deps);
+        registerHostRpcResponder(harness, {
+          hostId: host.id,
+          sessionId: session.id,
+          handle: ({ command }) => {
+            if (command.type !== "provider.health") {
+              throw new Error("Unexpected host command");
+            }
+            return {
+              ok: true,
+              result: {
+                supported: true,
+                health: {
+                  ...readyHealth(command.providerId),
+                  status,
+                  loginCommand: "cursor-agent login",
+                  localLoginCommand: "cursor-agent login",
+                },
+              },
+            };
+          },
+        });
+
+        const query = { hostId: host.id, providerId: "acp-cursor" };
+        const before = await getProviderStates(harness.deps, query);
+        expect(before.providers[0]).toMatchObject({
+          status,
+          loginCommand: "cursor-agent login",
+        });
+
+        await setMachineEnvironmentVariable(
+          harness.db,
+          harness.config.dataDir,
+          { name: "CURSOR_API_KEY", value: "", note: null },
+          null,
+        );
+        const empty = await getProviderStates(harness.deps, query);
+        expect(empty.providers[0]).toMatchObject({ status });
+
+        const key = "test-cursor-api-key";
+        await setMachineEnvironmentVariable(
+          harness.db,
+          harness.config.dataDir,
+          { name: "CURSOR_API_KEY", value: key, note: null },
+          null,
+        );
+
+        const after = await getProviderStates(harness.deps, query);
+        expect(after.providers[0]).toMatchObject({
+          status: "ready",
+          statusMessage: "Cursor uses the API key from Machine environment.",
+          accountEmail: null,
+          loginCommand: null,
+          localLoginCommand: null,
+        });
+        expect(JSON.stringify(after)).not.toContain(key);
+      });
+    },
+  );
 
   it("asks each provider bridge and preserves model-picker order", async () => {
     await withTestHarness(async (harness) => {

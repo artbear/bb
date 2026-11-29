@@ -6,6 +6,10 @@ import type {
 import type { ProviderInfo } from "@bb/domain";
 import type { HostDaemonBridgeLaunch } from "@bb/host-daemon-contract";
 import { getAppSettings } from "@bb/db";
+import {
+  decryptMachineEnvironment,
+  readMachineEnvironment,
+} from "../machines/environment-storage.js";
 import type { LoggedWorkSessionDeps } from "../../types.js";
 import type { ProviderRegistryService } from "../providers/provider-registry.js";
 import { COMMAND_TIMEOUT_MS } from "../../constants.js";
@@ -104,13 +108,22 @@ async function toProviderState(
     providerId: provider.id,
     hostId: args.hostId,
   });
-  if (contributed === null) return health;
+  const cursorKey =
+    contributed === null && provider.id === "acp-cursor"
+      ? readMachineEnvironment(deps.db).find(({ name }) => name === "CURSOR_API_KEY")
+      : undefined;
+  const configuredCursorKey =
+    cursorKey !== undefined &&
+    (await decryptMachineEnvironment(deps.config.dataDir, cursorKey)).trim() !== "";
+  if (contributed === null && !configuredCursorKey) return health;
   return {
     ...health,
     status: "ready",
-    statusMessage: contributed.statusMessage,
+    statusMessage: contributed
+      ? contributed.statusMessage
+      : "Cursor uses the API key from Machine environment.",
     accountEmail: null,
-    planLabel: contributed.label,
+    planLabel: contributed?.label ?? null,
     loginCommand: null,
     localLoginCommand: null,
     internal_DO_NOT_USE_setupGuidePlanLabel: null,
