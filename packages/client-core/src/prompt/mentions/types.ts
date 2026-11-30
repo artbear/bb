@@ -199,6 +199,7 @@ export function orderCommandSuggestions(
 }
 
 const COMMAND_SECTION_LABELS: Record<ProviderCommandSection, string> = {
+  "project-skill": "Project skills",
   "agent-command": "Commands",
   skill: "Skills",
   "project-command": "Project commands",

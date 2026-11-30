@@ -270,6 +270,7 @@ export const providerCommandSchema = z.object({
 export type ProviderCommand = z.infer<typeof providerCommandSchema>;
 
 export const PROVIDER_COMMAND_SECTIONS = [
+  "project-skill",
   "agent-command",
   "skill",
   "project-command",
@@ -285,7 +286,7 @@ export function providerCommandSection(cmd: {
     return "agent-command";
   }
   if (cmd.source === "skill") {
-    return "skill";
+    return cmd.origin === "project" ? "project-skill" : "skill";
   }
   return cmd.origin === "project" ? "project-command" : "user-command";
 }

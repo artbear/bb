@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   filterCommandSuggestions,
+  groupCommandSuggestions,
   orderCommandSuggestions,
   type ProviderCommandSuggestion,
 } from "../src/prompt/mentions/types.js";
@@ -140,6 +141,23 @@ describe("command search", () => {
 });
 
 describe("orderCommandSuggestions", () => {
+  it("shows all project skills first when opening the menu", () => {
+    const first = { ...skill("project-review"), origin: "project" } as const;
+    const second = { ...skill("project-release"), origin: "project" } as const;
+    const user = skill("global-skill");
+    const builtin = command("clear", "builtin");
+    const projectCommand = command("check", "project");
+    const catalog = [builtin, user, first, projectCommand, second];
+
+    expect(groupCommandSuggestions(search(catalog, ""))).toMatchObject([
+      { label: "Project skills", suggestions: [first, second] },
+      { label: "Commands", suggestions: [builtin] },
+      { label: "Skills", suggestions: [user] },
+      { label: "Project commands", suggestions: [projectCommand] },
+    ]);
+    expect(search(catalog, "clear")).toEqual([builtin]);
+  });
+
   it.each([
     {
       label: "keeps section order when every row matches as directly",

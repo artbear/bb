@@ -4,7 +4,7 @@ import { providerCommandSection } from "../src/index.js";
 describe("providerCommandSection", () => {
   it("maps source + origin to the menu's visual sections", () => {
     expect(providerCommandSection({ source: "skill", origin: "project" })).toBe(
-      "skill",
+      "project-skill",
     );
     expect(providerCommandSection({ source: "skill", origin: "user" })).toBe(
       "skill",

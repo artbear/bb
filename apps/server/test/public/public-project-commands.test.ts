@@ -582,6 +582,20 @@ describe("public project command typeahead route", () => {
       const body = commandListResponseSchema.parse(await readJson(response));
       expect(body.commands).toEqual([
         {
+          name: "refactor",
+          source: "skill",
+          origin: "project",
+          description: null,
+          argumentHint: null,
+        },
+        {
+          name: "review",
+          source: "skill",
+          origin: "project",
+          description: "Project review skill",
+          argumentHint: "<path>",
+        },
+        {
           name: "clear",
           source: "command",
           origin: "builtin",
@@ -601,20 +615,6 @@ describe("public project command typeahead route", () => {
           origin: "user",
           description: null,
           argumentHint: null,
-        },
-        {
-          name: "refactor",
-          source: "skill",
-          origin: "project",
-          description: null,
-          argumentHint: null,
-        },
-        {
-          name: "review",
-          source: "skill",
-          origin: "project",
-          description: "Project review skill",
-          argumentHint: "<path>",
         },
         {
           name: "review",
