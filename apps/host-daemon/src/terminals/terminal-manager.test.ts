@@ -1,6 +1,8 @@
+import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import type { AgentRuntime } from "@bb/agent-runtime";
 import type { HostDaemonDaemonWsMessage } from "@bb/host-daemon-contract";
 import type { HostWorkspace } from "@bb/host-workspace";
@@ -1634,6 +1636,75 @@ describe("TerminalManager", () => {
       },
     ]);
   });
+
+  it.runIf(process.platform === "win32")(
+    "releases the console host and output worker after repeated command exits",
+    async () => {
+      async function consoleHostCount() {
+        const { stdout } = await promisify(execFile)("powershell.exe", [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          `@(Get-CimInstance Win32_Process -Filter 'ParentProcessId=${process.pid}' | Where-Object { $_.Name -in @('conhost.exe','OpenConsole.exe') -and $_.CommandLine -match '--headless' }).Count`,
+        ]);
+        return Number(stdout.trim());
+      }
+      const messagePorts = () =>
+        process
+          .getActiveResourcesInfo()
+          .filter((type) => type === "MessagePort").length;
+      const beforeHosts = await consoleHostCount();
+      const beforePorts = messagePorts();
+      const messages: HostDaemonDaemonWsMessage[] = [];
+      const manager = new TerminalManager({
+        logger: createFakeLogger(),
+        runtimeManager: createHarness().runtimeManager,
+        resolveShell: async () => process.env.ComSpec ?? "cmd.exe",
+        sendMessage: (message) => {
+          messages.push(message);
+          return true;
+        },
+      });
+      try {
+        for (const [index, command] of [
+          "echo completed & exit /b 7",
+          "exit /b 7",
+        ].entries()) {
+          const terminalId = `win-${index}`;
+          await manager.handleMessage({
+            type: "terminal.open",
+            terminalId,
+            requestId: terminalId,
+            threadId: "thr-real",
+            target: { kind: "host_path", cwd: os.tmpdir() },
+            start: { mode: "command", command },
+            contributedEnv: [],
+            cols: 80,
+            rows: 24,
+          });
+          await vi.waitFor(
+            () => {
+              expect(messages).toContainEqual({
+                type: "terminal.exited",
+                terminalId,
+                closeReason: "process-exit",
+                exitCode: 7,
+              });
+            },
+            { timeout: 5000 },
+          );
+        }
+        expect(collectTerminalOutput(messages)).toContain("completed");
+        await vi.waitFor(() => expect(messagePorts()).toBe(beforePorts), {
+          timeout: 5000,
+        });
+        expect(await consoleHostCount()).toBe(beforeHosts);
+      } finally {
+        await manager.shutdownAll();
+      }
+    },
+    20_000,
+  );
 
   it("runs commands in one persistent shell from the workspace cwd", async () => {
     if (process.platform === "win32") {

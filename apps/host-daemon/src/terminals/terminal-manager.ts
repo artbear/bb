@@ -26,6 +26,7 @@ import {
   terminalShellArgs,
   terminalShellTitle,
 } from "./terminal-shell.js";
+import { createWindowsPtyControl } from "./windows-pty-control.js";
 
 const DEFAULT_SCROLLBACK_MAX_BYTES = 4 * 1024 * 1024;
 const DEFAULT_SCROLLBACK_MAX_CHUNKS = 10_000;
@@ -259,13 +260,17 @@ const nodePtyAdapter: TerminalPtyAdapter = {
       env: launch.env,
       name: "xterm-256color",
       rows: args.rows,
+      useConptyDll: process.platform === "win32",
     });
+    const windowsControl =
+      process.platform === "win32" ? createWindowsPtyControl(pty) : null;
     pty.onExit(({ exitCode }) => hostToolchain.invalidateFailure(exitCode));
     return {
-      dispose: () => disposeNodePty(pty),
+      dispose: () =>
+        windowsControl ? windowsControl.dispose() : disposeNodePty(pty),
       kill: (signal) => {
-        if (process.platform === "win32") {
-          pty.kill();
+        if (windowsControl) {
+          windowsControl.kill();
           return;
         }
         killProcessGroup({
