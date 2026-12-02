@@ -12,6 +12,7 @@ import {
   type AcpAgentCapabilities,
 } from "../client/capabilities.js";
 import { z } from "zod";
+import { windowsAgentJob } from "./windows-agent-job.js";
 
 const STDERR_TAIL_MAX_CHUNKS = 40;
 export interface AcpAgentRequestResponder {
@@ -120,12 +121,9 @@ function formatAgentErrorData(data: unknown): string | undefined {
 export function createAcpAgentConnection(
   options: CreateAcpAgentConnectionOptions,
 ): AcpAgentConnection {
-  const managed = spawnManagedProcess({
-    command: options.command,
-    args: options.args,
-    cwd: options.cwd,
-    env: options.env,
-  });
+  const launch =
+    process.platform === "win32" ? windowsAgentJob(options) : options;
+  const managed = spawnManagedProcess(launch);
   const { child } = managed;
   experimental_recordProviderChildIo(child, {
     threadId: options.recordThreadId,

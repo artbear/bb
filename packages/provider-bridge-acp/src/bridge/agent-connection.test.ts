@@ -18,9 +18,10 @@ const EPIPE_PAYLOAD_SIZE = 1024 * 1024;
 function closedStdinAgent(): { command: string; args: string[] } {
   const command =
     process.platform === "win32"
-      ? execFileSync("git", ["var", "GIT_SHELL_PATH"], {
-          encoding: "utf8",
-        }).trim()
+      ? join(
+          execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim(),
+          "../../../usr/bin/sh.exe",
+        )
       : "/bin/sh";
   return {
     command,
@@ -275,6 +276,66 @@ describe("ACP agent stdio lifecycle", () => {
       rmSync(workspace, { recursive: true });
     }
   });
+
+  it.runIf(process.platform === "win32")(
+    "releases detached descendants when the Windows agent exits on its own",
+    async () => {
+      const descendant = deferred<number>();
+      const exited = deferred<AcpAgentExitInfo>();
+      const connection = createAcpAgentConnection({
+        recordThreadId: null,
+        command: process.execPath,
+        args: [
+          "-e",
+          [
+            'const { spawn } = require("node:child_process");',
+            'const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 20000)"], { detached: true, stdio: "ignore" });',
+            "child.unref();",
+            'process.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "fixture/child", params: { pid: child.pid } }) + "\\n");',
+            'process.stdin.once("data", () => process.exit(7));',
+          ].join(" "),
+        ],
+        cwd: process.cwd(),
+        env: process.env,
+        onNotification(method, params) {
+          if (method === "fixture/child")
+            descendant.resolve(z.object({ pid: z.number() }).parse(params).pid);
+        },
+        onRequest() {},
+        onExit: exited.resolve,
+      });
+      try {
+        const pid = await Promise.race([
+          descendant.promise,
+          exited.promise.then((info) => {
+            throw new Error(
+              info.stderrTail || "Agent exited before creating its child",
+            );
+          }),
+        ]);
+        process.kill(pid, 0);
+        connection.notify("fixture/exit", {});
+        expect((await exited.promise).code).toBe(7);
+        await expect
+          .poll(
+            () => {
+              try {
+                process.kill(pid, 0);
+                return "running";
+              } catch (error) {
+                return error instanceof Error && "code" in error
+                  ? error.code
+                  : error;
+              }
+            },
+            { timeout: 3000 },
+          )
+          .toBe("ESRCH");
+      } finally {
+        await stopConnection(connection, exited.promise);
+      }
+    },
+  );
 
   it("rejects pending requests when the agent exits", async () => {
     const exited = deferred<AcpAgentExitInfo>();
